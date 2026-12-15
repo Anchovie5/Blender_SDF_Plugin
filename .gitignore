@@ -26,6 +26,10 @@
 *.bmp
 *.tga
 *.png
+# Only the finished renders used by the public README.
+!/docs/images/light-direction.png
+!/docs/images/sphere-z.png
+!/docs/images/triangle-spacing.png
 *.jpg
 *.jpeg
 *.webp

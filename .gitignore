@@ -1,0 +1,46 @@
+# Local builds, release archives, fixtures and model-derived previews
+/release/
+/dist/
+/.checks/
+/examples/
+/曳尔沐-3D模型/
+/野餐式2021赛车初音休闲服/
+/models/
+/textures/
+
+# Local manuals + artifacts, including materials from third-party models
+*.local.md
+*.zip
+*.7z
+*.rar
+*.blend*
+*.pmx
+*.pmd
+*.vmd
+*.vpd
+*.vrm
+*.fbx
+*.glb
+*.gltf
+*.tx
+*.bmp
+*.tga
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.exr
+*.mp4
+*.log
+
+# Python, editor and machine-local files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

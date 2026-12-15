@@ -1,0 +1,51 @@
+name: Blender 5.2 extension check
+
+on:
+  workflow_dispatch:
+    inputs:
+      all_patches:
+        description: 'Check all listed 5.2 patches instead of just 5.2.3'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Blender ${{ matrix.blender }} / Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        blender: >-
+          ${{ fromJSON(inputs.all_patches && '["5.2.0","5.2.1","5.2.2","5.2.3","5.2.4","5.2.5","5.2.6"]' || '["5.2.3"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download and verify official Blender archive
+        shell: bash
+        env:
+          VERSION: ${{ matrix.blender }}
+        run: |
+          set -euo pipefail
+          folder="blender-$VERSION-linux-x64"
+          mkdir "$RUNNER_TEMP/face-sdf-blender"
+          cd "$RUNNER_TEMP/face-sdf-blender"
+          curl --fail --location --retry 3 --output "$folder.tar.xz" "https://download.blender.org/release/Blender5.2/$folder.tar.xz"
+          sha256sum --check --ignore-missing "$GITHUB_WORKSPACE/.github/blender-5.2.sha256"
+          tar -xf "$folder.tar.xz"
+          echo "BLENDER=$PWD/$folder/blender" >> "$GITHUB_ENV"
+      - name: Build, validate, install and test without external assets
+        run: python3 scripts/build.py --blender "$BLENDER"
+      - name: Keep the 5.2.3 build as an artifact
+        if: matrix.blender == '5.2.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: face-sdf-extension
+          path: release/face_sdf-*.zip
+          if-no-files-found: error

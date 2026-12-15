@@ -1,0 +1,170 @@
+"""Synthetic geometry / UV tests, run with Blender 5.2 -b --factory-startup."""
+from pathlib import Path
+import sys
+import bpy
+import numpy as np
+
+assert bpy.app.background
+
+if '--installed' in sys.argv:
+    from bl_ext.user_default import face_sdf as a
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import face_sdf as a
+
+
+def test_landmarks():
+    # A deliberately taller forehead must not win over the opposing normals
+    # on the nose. Move the tip both vertically and horizontally.
+    _nose_tip, _threshold, Face = a.field._nose_tip, a.field._threshold, a.field.Face
+    y, x = np.indices((400, 400)) + 0.5
+    plane = np.zeros_like(x)
+    valid = np.ones_like(plane, dtype=bool)
+    mid, base, detected = _nose_tip(plane, valid, 320, 40, 320)
+    assert not detected and mid == 200 and base == 152
+    for tip_x, tip_y in [(200, 130), (209, 180), (193, 156)]:
+        nose = 30 * np.exp(-((x-tip_x)/12)**2 - ((y-tip_y)/18)**2)
+        head = 52 * np.exp(-((x-200)/90)**2 - ((y-280)/45)**2)
+        cx, cy, detected = _nose_tip(head + nose, valid, 320, 40, 320)
+        assert detected and abs(cx-tip_x) < 2 and abs(cy-tip_y) < 2, (cx, cy, detected)
+    face = Face(320, 320, 40, mid, base, False, 1.70)
+    smooth = _threshold(face, x, y, 0.9, 0, 0, 0)
+    assert np.all(np.diff(smooth, axis=1) >= 0)
+    normal = _threshold(face, x, y, 0.9, 1, 0, 0)
+    assert np.max(np.abs(normal + normal[:, ::-1] - 1)) < 1e-10
+    # Offsets move the bright island; both sides of the signed map change.
+    def island(image):
+        ry, rx = np.nonzero((image > 70 / 180) & (x < 157))
+        return len(ry), np.mean(ry), np.mean(rx)
+    area, sy, sx = island(normal)
+    smaller, oy, ox = island(_threshold(face, x, y, 0.9, 0.7, 0.03, 0.03))
+    assert 0 < smaller < area and oy > sy + 5 and ox < sx - 5
+    print('CHECK shifted noses, flat fallback, complementary map, size and offsets passed')
+
+    # 10% of a 320-pixel face moves the main arc up by exactly 32 rows.
+    raised = _threshold(face, x, y, 0.9, 0, 0, 0, sphere_z=0.10)
+    assert np.allclose(raised[32:], smooth[:-32], atol=1e-10, rtol=0)
+    taller = _threshold(face, x, y, 0.9, 0, 0, 0, sphere_height=1.5)
+    assert taller[85, 270] < smooth[85, 270]
+    assert abs(taller[200, 270] - smooth[200, 270]) < 1e-5
+    # The triangle's location is still nose-relative, not sphere-relative.
+    adjusted = _threshold(face, x, y, 0.9, 1, 0, 0, sphere_z=0.15, sphere_height=0.9)
+    assert np.array_equal(island(adjusted), island(normal))
+    for z in (-0.5, 0.5):
+        for h in (0.25, 2.5):
+            for spacing in (-0.18, 0.30):
+                values = _threshold(face, x, y, 0.9, 1.6, 0, spacing, sphere_z=z, sphere_height=h)
+                assert np.isfinite(values).all() and 0 < values.min() < values.max() < 1
+                assert np.allclose(values + values[:, ::-1], 1)
+                assert (values[:, :200] <= 0.5).all() and (values[:, 200:] >= 0.5).all()
+    print('CHECK independent sphere height and center, nose anchoring and new limits passed')
+
+
+test_landmarks()
+if '--installed' not in sys.argv:
+    a.register()
+assert bpy.types.FSDF_PT_about.bl_parent_id == 'FSDF_PT_panel'
+bpy.ops.object.select_all(action='DESELECT')
+mesh = bpy.data.meshes.new('Folded')
+verts = [(x, x*x*0.5, z) for z in (-1, 0, 1) for x in (-1, 0, 1)]
+faces = [(i, i+1, i+4, i+3) for i in (0, 1, 3, 4)]
+mesh.from_pydata(verts, [], faces)
+o = bpy.data.objects.new('Folded', mesh)
+bpy.context.scene.collection.objects.link(o)
+bpy.context.view_layer.objects.active = o
+o.select_set(True)
+s = o.face_sdf
+s.size = '512'
+# One-click apply to a mesh with zero materials and missing UVs.
+assert bpy.ops.face_sdf.project_uv() == {'FINISHED'}
+assert len(mesh.uv_layers) == 1
+assert bpy.ops.face_sdf.bake() == {'FINISHED'}
+assert s.image['face_sdf_side'] == 'MIRROR'
+assert bpy.ops.face_sdf.restore() == {'FINISHED'} and len(o.material_slots) == 0
+# Deliberately fold left and right onto the same UV range.
+original = mesh.uv_layers[0]
+original.name = 'Fold'
+s.uv_name = original.name
+for loop in mesh.loops:
+    x, y, z = verts[loop.vertex_index]
+    original.uv[loop.index].vector = (abs(x), (z+1)*0.5)
+
+
+def uvs(index):
+    return [item.vector[:] for item in mesh.uv_layers[index].uv]
+
+
+folded = uvs(0)
+try:
+    a.images.generate(o, original, '-Y', 512, 0.56, uv_layout='DIRECT')
+    raise AssertionError('conflicting UV not detected')
+except ValueError as e:
+    assert '重叠' in str(e), e
+    print('CHECK strict mode rejected folded UV', e)
+# Auto mode unfolds a real mirror, without allocating a layer or modifying UVs.
+assert bpy.ops.face_sdf.bake() == {'FINISHED'}
+assert s.image['face_sdf_half'] and s.image['face_sdf_conflict'] == 0
+assert a.shader.active_group(o.active_material)['face_sdf_half']
+assert len(mesh.uv_layers) == 1 and folded == uvs(0)
+assert bpy.ops.face_sdf.restore() == {'FINISHED'}
+xyz, coords = a.images.extract(o, original, '-Y')
+center = a.field.half_center(xyz, coords)
+assert center == 0
+assert np.allclose(a.field.half_center(xyz + np.array([4, 2, 0]), coords), 4)
+assert a.field.half_center(xyz, coords * 0.35 + 0.31) == 0
+# A top/bottom flip on only one side puts unrelated points on the same UVs.
+wrong = coords.copy()
+negative = xyz[:, :, 0].mean(axis=1) < 0
+wrong[negative, :, 1] = 1 - wrong[negative, :, 1]
+assert a.field.half_center(xyz, wrong) is None
+try:
+    a.field.bake(xyz, wrong, 512)
+    raise AssertionError('unrelated overlap accepted')
+except ValueError as e:
+    assert '重叠' in str(e)
+# A chart placed on one half of an atlas is not necessarily a folded face.
+ordinary = coords.copy()
+ordinary[:, :, 0] = (xyz[:, :, 0] + 1) * 0.23
+assert a.field.half_center(xyz, ordinary) is None
+assert a.field.half_center(xyz, coords, 'DIRECT') is None
+print('CHECK folded vs unrelated overlap, translated center and sub-atlas passed')
+assert bpy.ops.face_sdf.project_uv() == {'FINISHED'}
+assert s.uv_name == mesh.uv_layers[1].name and mesh.uv_layers.active_index == 0
+assert mesh.uv_layers[0].active_render and folded == uvs(0)
+# A second object with a shared mesh must not see a material replacement.
+mat = bpy.data.materials.new('shared source')
+mesh.materials.append(mat)
+other = o.copy()
+bpy.context.collection.objects.link(other)
+assert bpy.ops.face_sdf.bake() == {'FINISHED'}
+assert s.image['face_sdf_side'] == 'MIRROR'
+first = s.image.packed_file.data
+assert other.active_material == mat and o.active_material != mat
+s.swap = True
+s.invert = True
+s.side = 'COMPLEMENT'
+assert bpy.ops.face_sdf.apply() == {'FINISHED'}
+assert s.swap and s.invert and s.side == 'COMPLEMENT'
+assert bpy.ops.face_sdf.restore() == {'FINISHED'} and o.active_material == mat
+# Same UV, different depth profile -> different directional field.
+mesh.vertices[4].co.y = -0.4
+mesh.update()
+assert bpy.ops.face_sdf.bake(apply_now=False) == {'FINISHED'}
+assert s.image.packed_file.data != first
+# A displaced island must not sample the adjacent atlas half.
+for item in mesh.uv_layers[1].uv:
+    item.vector.x *= 0.44
+slot = o.material_slots[0]
+slot.link = 'OBJECT'
+local = bpy.data.materials.new('original object-linked material')
+slot.material = local
+assert bpy.ops.face_sdf.bake() == {'FINISHED'}
+assert s.side == 'COMPLEMENT'
+assert bpy.ops.face_sdf.restore() == {'FINISHED'}
+assert o.material_slots[0].link == 'OBJECT' and o.active_material == local
+assert mat == other.active_material
+assert not any(m.get(a.shader.MARK) for m in bpy.data.materials)
+assert not any(g.get(a.shader.MARK) for g in bpy.data.node_groups)
+print('CHECK projection, missing UV, shared data, object-linked restore, geometry sensitivity and asymmetric UV passed')
+if '--installed' not in sys.argv:
+    a.unregister()

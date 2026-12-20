@@ -44,6 +44,6 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/se
 
 - 尽量让每次提交只解决一个问题。报告问题时给出 Blender 完整版本、渲染引擎、UV 布局、复现步骤和可公开的最小样例。
 - 新功能应含对应回归。修改支持范围时，同步调整清单、注册检查、文档及工作流；先验证再声明兼容。
-- 发布前更新扩展清单、README 与 CHANGELOG，确认仓库根目录和扩展目录内的两份 GPL 许可证一致。
+- 发布前更新扩展清单、README 与 CHANGELOG，确认仓库根目录和扩展目录内的两份 [MITNC-1.0 许可证](LICENSE)一致。源码和扩展清单使用自定义 SPDX 标识符 `LicenseRef-MITNC-1.0`。
 - 检查 Git 待提交清单，不上传第三方模型、纹理、演示工程、缓存或本地配置。二进制安装包请作为 Release 附件发布，不放入源码历史。不要把仓库源码 ZIP 当作插件安装包。
 - GitHub Actions 的 Blender 检查可在 Actions 页面手动触发，默认只检查 5.2.3。选择全矩阵可覆盖兼容性文档列出的官方补丁版本，需下载七份 Linux 构建。工作流不推送或自动发布。

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Directional face shadow bake. NumPy is part of Blender; no render or SciPy needed.
 
 Coordinates in this module: screen right, up, depth towards the viewer.

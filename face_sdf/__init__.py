@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Blender 5.2 extension: bake and light an MMD face from the 3D View."""
 import math
 import os

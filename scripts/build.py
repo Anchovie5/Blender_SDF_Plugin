@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Build and exercise an installable ZIP in isolation. Requires Python 3.11+."""
 import argparse
 import hashlib

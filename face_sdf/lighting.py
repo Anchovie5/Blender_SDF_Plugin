@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """World-space, animation-safe azimuth drivers. No callbacks or driver namespace."""
 from math import atan2, radians
 

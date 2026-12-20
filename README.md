@@ -99,6 +99,12 @@ Face SDF 根据角色的脸型和 UV 生成一张灰度贴图，用一盏太阳�
 
 ---
 
+## 许可证
+
+本项目的原创代码和文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。这是源码可用（source-available）许可，不属于 OSI 定义的开源许可。除第 2 条指定的 Anthropic 及相关方外，使用者可按条款修改、分发和商用。再分发时须保留声明，衍生作品也须遵守第 2 条。独立用户为自身非 Anthropic 目的使用工具的情形见第 2(c) 条。
+
+此变更不撤销此前按 GPL-3.0-or-later 授予的权利。MITNC 的排除条款不符合 [Blender 官方扩展平台的 GPL 要求](https://extensions.blender.org/terms-of-service/)。
+
 演示模型：野餐式2021赛车初音休闲服（© Crypton Future Media, INC.）；曳尔沐（模型：异环/矩阵映画，© Hotta Studio）。效果图仅作非商业演示，模型及角色版权归各自权利人所有。
 
 [版本兼容性](docs/compatibility.md) · [构建与测试](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [许可证](LICENSE)

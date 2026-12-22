@@ -28,7 +28,8 @@ s.size = '1024'
 assert bpy.ops.face_sdf.bake() == {'FINISHED'}
 current = s.image
 assert current['face_sdf_detected']
-assert bpy.ops.face_sdf.export_map(filepath=str(folder / 'Elyms-Face-SDF-1.1.png')) == {'FINISHED'}
+if '--nose-only' not in sys.argv:
+    assert bpy.ops.face_sdf.export_map(filepath=str(folder / 'Elyms-Face-SDF-1.1.png')) == {'FINISHED'}
 sc.render.engine = 'CYCLES'
 sc.cycles.samples = 36
 sc.cycles.use_denoising = True
@@ -76,6 +77,17 @@ def save_sheet(name, pixels):
     contact.save(filepath=str(folder / (name + '.png')))
     print('PREVIEW_RENDERED', name, contact.size[:])
 
+
+if '--nose-only' in sys.argv:
+    # Leave the original cheek triangle enabled; change only the nose shadow.
+    zoom = (520, 372, 0.129, 1.535)
+    off = render_series('nose_off', (70,), *zoom)
+    s.wing = True
+    assert bpy.ops.face_sdf.bake() == {'FINISHED'}
+    assert bpy.ops.face_sdf.export_map(filepath=str(folder / 'Elyms-Nose-SDF-1.4.png')) == {'FINISHED'}
+    on = render_series('nose_on', (70, -70), *zoom)
+    save_sheet('Elyms-Nose-1.4', np.hstack((off, on)))
+    raise SystemExit(0)
 
 save_sheet('Elyms-Light-Test-1.1', render_series('full', (-70, 0, 70), 600, 680, 0.260, 1.562))
 # Compare the original v1.0 data and the new image in the SAME shader and camera.

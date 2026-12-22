@@ -139,6 +139,7 @@ class Face:
     nose_y: float
     detected: bool
     gain: float
+    nose_depth: float = 0.0
 
 
 def _nose_tip(depth, valid, width, bottom, height):
@@ -212,7 +213,7 @@ def _fit_face(projected, n):
         band = rows
     inset = front[band, c] - (front[band, c - d] + front[band, c + d]) / 2
     gain = 1.54 + 1.45 * float(np.clip(np.median(inset) / width, 0, 0.28))
-    return Face(width, height, bottom, cx, nose, detected, gain)
+    return Face(width, height, bottom, cx, nose, detected, gain, float(front[int(nose), int(cx)]))
 
 
 def _rounded_min(a, b, radius):
@@ -237,6 +238,49 @@ def _triangle(x, y):
         area2 += ax * by - ay * bx
         perimeter += length
     return (area2 / perimeter - distance).clip(0)
+
+
+@dataclass(frozen=True)
+class NoseShadow:
+    """Bake settings; offsets are fractions of face height and width."""
+    enabled: bool = False
+    size: float = 1.0
+    stretch: float = 1.0
+    vertical: float = 0.0
+    horizontal: float = 0.0
+    start: float = 25.0
+
+
+def _nose_wing(face, x, y, depth, nose):
+    """Return indices and target angular offsets for a small rounded wedge.
+
+    Only visit the visible nose region. Points on the back of a full head can
+    have exactly the same projected (x, y) as the nose, but a much lower depth.
+    Distance units follow the original face, independent of the virtual sphere.
+    """
+    dx = (x - face.center_x) / face.width
+    u = (np.abs(dx) - 0.024 - nose.horizontal) / nose.size
+    v = ((y - face.nose_y - nose.vertical * face.height) / face.width + 0.008)
+    v /= nose.size * nose.stretch
+    region = ((np.abs(u) < 0.045) & (np.abs(v) < 0.055) &
+              (depth > face.nose_depth - 0.32 * face.width))
+    idx = np.flatnonzero(region)
+    if not idx.size:
+        return idx, dx[idx]
+    u, v = u[idx], v[idx]
+    # Rounded intersection of three sloping edges. The point embraces the
+    # bridge and the wider base follows the underside of the nose.
+    inner = (-u - 0.12 * v) / 0.014
+    lower = (-v - 0.18 * u) / 0.012
+    outer = (u + 0.72 * v) / 0.017
+    radius = 0.60
+    d = -_rounded_min(_rounded_min(-inner, -lower, radius), -outer, radius)
+    # Two polynomial joins at the common origin add 25/64 of the radius.
+    weight = np.clip((1 - d) / (1 - radius * 25 / 64), 0, 1)
+    edge = np.minimum(np.abs(dx[idx]) / 0.006, 1)
+    peak = (90 - nose.start) / 180
+    wing = peak * np.sqrt(weight) * edge * edge * (3 - 2 * edge)
+    return idx, np.copysign(wing, dx[idx])
 
 
 def _threshold(face, x, y, style, triangle_size, nose_offset, spacing, *,
@@ -281,7 +325,7 @@ def _pad(values, pixels):
 
 
 def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0, spacing=0.0,
-         sphere_z=0.0, sphere_height=1.0):
+         sphere_z=0.0, sphere_height=1.0, nose=NoseShadow()):
     """Inputs: per-triangle rest positions (T,3,3), UVs (T,3,2)."""
     if not len(xyz) or not np.isfinite(xyz).all() or not np.isfinite(uv).all():
         raise ValueError('当前材质没有可烘焙的有效三角面。')
@@ -298,11 +342,19 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
     total = resolution * resolution
     lower = np.full(total, 2, np.float32)
     upper = np.full(total, -1, np.float32)
+    # Determine the sampling convention from the unmodified field. A local
+    # shadow must not change the classification of a symmetric atlas.
+    wing_samples = []
     for idx, t, u, v in _pixels(uv * resolution, resolution):
         x = _interp(projected[:, :, 0], t, u, v)
         y = _interp(projected[:, :, 1], t, u, v)
         values = _threshold(face, x, y, style, triangle_size, nose_offset, spacing,
                             sphere_z=sphere_z, sphere_height=sphere_height)
+        if nose.enabled:
+            depth = _interp(projected[:, :, 2], t, u, v)
+            local, target = _nose_wing(face, x, y, depth, nose)
+            if local.size:
+                wing_samples.append((idx[local], target))
         np.minimum.at(lower, idx, values)
         np.maximum.at(upper, idx, values)
     count = int((upper >= 0).sum())
@@ -318,6 +370,17 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
     # case use the complementary angle at the same texel on the opposite side.
     symmetric = (paired.sum() > count * 0.90 and
                  np.mean(np.abs(result[paired] + flipped[paired] - 1)) < 0.125)
+    # For right-hand light, only the left side enters shadow early. Flipping
+    # U provides the other side. Writing a second, white lobe on a mirrored
+    # chart would create a spurious isolated highlight in backlight.
+    for pixels, delta in wing_samples:
+        dark = delta < 0
+        np.minimum.at(upper, pixels[dark], 0.5 + delta[dark])
+        if not symmetric:
+            # The legacy complementary sampler reads 1-gray at the same UV.
+            # Store its opposite-side threshold too on asymmetric charts.
+            bright = delta > 0
+            np.maximum.at(upper, pixels[bright], 0.5 + delta[bright])
     stats = dict(coverage=count / total, conflict=conflict, symmetric=bool(symmetric),
                  detected=face.detected, nose_height=(face.nose_y - face.bottom) / face.height)
     return _pad(result, max(5, resolution // 96)), stats

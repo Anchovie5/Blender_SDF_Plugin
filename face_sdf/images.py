@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from .field import bake, half_center, pack_halves
+from .field import NoseShadow, bake, half_center, pack_halves
 
 
 FRONTS = {'-Y': (0, -1, 0), '+Y': (0, 1, 0), '+X': (1, 0, 0), '-X': (-1, 0, 0)}
@@ -131,14 +131,14 @@ def grayscale_png(values):
 
 
 def generate(obj, layer, front, size, style, *, triangle_size=1.0, nose_offset=0.0, spacing=0.0,
-             sphere_z=0.0, sphere_height=1.0, uv_layout='AUTO'):
+             sphere_z=0.0, sphere_height=1.0, uv_layout='AUTO', nose=NoseShadow()):
     xyz, coords = extract(obj, layer, front)
     center = half_center(xyz, coords, uv_layout)
     if center is not None:
         coords = pack_halves(xyz, coords, center)
     values, stats = bake(xyz, coords, size, style, triangle_size=triangle_size,
                          nose_offset=nose_offset, spacing=spacing,
-                         sphere_z=sphere_z, sphere_height=sphere_height)
+                         sphere_z=sphere_z, sphere_height=sphere_height, nose=nose)
     data = grayscale_png(values)
     name = 'SDF_' + bpy.path.clean_name(obj.name)
     image = bpy.data.images.new(name, width=size, height=size, is_data=True)
@@ -163,6 +163,12 @@ def generate(obj, layer, front, size, style, *, triangle_size=1.0, nose_offset=0
         image['face_sdf_arc'] = style
         image['face_sdf_sphere_z'] = sphere_z
         image['face_sdf_sphere_height'] = sphere_height
+        image['face_sdf_wing'] = nose.enabled
+        image['face_sdf_wing_size'] = nose.size
+        image['face_sdf_wing_stretch'] = nose.stretch
+        image['face_sdf_wing_vertical'] = nose.vertical
+        image['face_sdf_wing_horizontal'] = nose.horizontal
+        image['face_sdf_wing_start'] = nose.start
         return image
     except Exception:
         bpy.data.images.remove(image)

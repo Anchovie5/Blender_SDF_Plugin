@@ -11,6 +11,10 @@ from bpy.types import Operator, Panel, PropertyGroup
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
 from . import images, lighting, shader
+from .field import NoseShadow
+
+
+_WING = NoseShadow()
 
 
 def _poll_sun(self, obj):
@@ -36,6 +40,13 @@ def _map_defaults(self, context):
         # Older packed maps used a centered sphere with its original height.
         self.sphere_z = 100 * image.get('face_sdf_sphere_z', 0.0)
         self.sphere_height = 100 * image.get('face_sdf_sphere_height', 1.0)
+        # Pre-1.4 maps have no local nose shadow. Reset on switching back.
+        self.wing = image.get('face_sdf_wing', _WING.enabled)
+        self.wing_size = image.get('face_sdf_wing_size', _WING.size)
+        self.wing_stretch = image.get('face_sdf_wing_stretch', _WING.stretch)
+        self.wing_vertical = 100 * image.get('face_sdf_wing_vertical', _WING.vertical)
+        self.wing_horizontal = 100 * image.get('face_sdf_wing_horizontal', _WING.horizontal)
+        self.wing_start = image.get('face_sdf_wing_start', _WING.start)
         if 'face_sdf_arc' in image:
             self.style = image['face_sdf_arc']
             self.rembrandt = image['face_sdf_triangle_size'] > 0
@@ -71,6 +82,18 @@ class FSDF_PG_settings(PropertyGroup):
                                default=0, min=-20, max=20, precision=1, subtype='PERCENTAGE')
     spacing: FloatProperty(name='内外偏移', description='按脸宽百分比移动两侧三角光，负值靠近鼻梁，正值靠近脸颊外缘',
                            default=0, min=-18, max=30, precision=1, subtype='PERCENTAGE')
+    wing: BoolProperty(name='鼻翼阴影', default=_WING.enabled,
+                       description='在背光侧鼻翼烘焙一小块楔形暗影，独立于鼻侧伦勃朗光')
+    wing_size: FloatProperty(name='鼻影大小', default=_WING.size, min=0.3, max=2.0, precision=2,
+                             description='以脸宽为基准缩放鼻翼阴影，1 为默认大小')
+    wing_stretch: FloatProperty(name='纵向拉伸', default=_WING.stretch, min=0.35, max=2.0, precision=2,
+                                description='保持宽度不变，减小变扁，增大变长')
+    wing_vertical: FloatProperty(name='上下偏移', default=100 * _WING.vertical, min=-12, max=12,
+                                 subtype='PERCENTAGE', precision=1, description='相对鼻尖按脸高移动，正值向上')
+    wing_horizontal: FloatProperty(name='内外偏移', default=100 * _WING.horizontal, min=-2, max=12,
+                                   subtype='PERCENTAGE', precision=1, description='相对鼻尖按脸宽移动，负值靠近鼻梁，正值移向脸颊')
+    wing_start: FloatProperty(name='起影角度 °', default=_WING.start, min=5, max=70, precision=1,
+                              description='从正面转向侧光时，鼻影开始出现的参考角度。值越小，出现越早')
     front: EnumProperty(name='脸部正面', items=[(s, s, '物体局部 ' + s + ' 朝前') for s in images.FRONTS],
                         default='-Y', description='以网格静止姿态的局部 Z 为上方；MMD Tools 默认正面为 -Y')
     follow_bone: BoolProperty(name='跟随头骨', default=True,
@@ -137,6 +160,9 @@ class FSDF_OT_bake(_MeshOperator, Operator):
                 nose_offset=settings.nose_offset / 100, spacing=settings.spacing / 100,
                 sphere_z=settings.sphere_z / 100, sphere_height=settings.sphere_height / 100,
                 uv_layout=settings.uv_layout,
+                nose=NoseShadow(enabled=settings.wing, size=settings.wing_size,
+                                stretch=settings.wing_stretch, vertical=settings.wing_vertical / 100,
+                                horizontal=settings.wing_horizontal / 100, start=settings.wing_start),
             )
             if self.apply_now:
                 try:
@@ -152,8 +178,8 @@ class FSDF_OT_bake(_MeshOperator, Operator):
             note += '（半脸 UV 已对开，原 UV 不变）'
         if settings.side == 'COMPLEMENT':
             note += '（非对称 UV，反侧采用灰度互补）'
-        if settings.rembrandt and not settings.image['face_sdf_detected']:
-            note += '（鼻尖不明显，使用估计高度，可在鼻侧伦勃朗光下调整）'
+        if (settings.rembrandt or settings.wing) and not settings.image['face_sdf_detected']:
+            note += '（鼻尖不明显，使用估计高度，可在相应分组调整上下偏移）'
         self.report({'INFO'}, f'{note} {settings.image.name} · {settings.size} px · {time.perf_counter()-start:.2f} s')
 
 
@@ -308,6 +334,15 @@ class FSDF_PT_panel(Panel):
             if image and 'face_sdf_nose_height' in image:
                 method = '鼻尖距下缘' if image['face_sdf_detected'] else '未检出 · 估计高度'
                 body.label(text=f'{method} · {image["face_sdf_nose_height"]:.1%}')
+            body.label(text='调整后请重新生成', icon='INFO')
+
+        head, body = ui.panel('fsdf_wing', default_closed=True)
+        head.prop(settings, 'wing')
+        if body:
+            col = body.column(align=True)
+            col.enabled = settings.wing
+            for key in ('wing_size', 'wing_stretch', 'wing_vertical', 'wing_horizontal', 'wing_start'):
+                col.prop(settings, key, slider=True)
             body.label(text='调整后请重新生成', icon='INFO')
 
         box = ui.box()

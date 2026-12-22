@@ -60,7 +60,59 @@ def test_landmarks():
     print('CHECK independent sphere height and center, nose anchoring and new limits passed')
 
 
+def test_nose_shadow():
+    # A planar synthetic face uses the documented 35% fallback. The same
+    # shape must work on a symmetric chart and a shifted, asymmetric atlas.
+    from dataclasses import replace
+    xyz = np.array([[[-1, -1, 0], [1, -1, 0], [1, 1, 0]],
+                    [[-1, -1, 0], [1, 1, 0], [-1, 1, 0]]], dtype=float)
+    uv = (xyz[:, :, :2] + 1) * 0.5
+    nose = a.field.NoseShadow(enabled=True)
+
+    def bake(config, triangle=1.0, chart=uv):
+        return a.field.bake(xyz, chart, 512, triangle_size=triangle, nose=config)
+
+    off = replace(nose, enabled=False)
+    base, _ = bake(off)
+    on, info = bake(nose)
+    assert info['symmetric'] and not info['detected']
+    assert np.array_equal(base, bake(replace(off, size=1.9, start=60))[0])
+    assert np.all(on <= base) and np.array_equal(on[:, 256:], base[:, 256:])
+    assert np.allclose(base - on, bake(off, 0)[0] - bake(nose, 0)[0])
+    assert np.all(on[:, 255:257] == base[:, 255:257])
+    assert np.isfinite(on).all() and 0 < on.min() < on.max() < 1
+
+    def footprint(field, angle):
+        return np.nonzero((field < angle / 180) & (base >= angle / 180))
+
+    counts = [len(footprint(on, d)[0]) for d in (0, 15, 35, 50, 70, 90, 125, 180)]
+    assert counts[0] == counts[1] == 0 < counts[2] < counts[3] < counts[4]
+    assert counts[5:] == [0, 0, 0]
+    y, x = footprint(on, 50)
+    assert x.mean() < 256 and y.mean() < 180
+    assert len(footprint(bake(replace(nose, start=60))[0], 50)[0]) == 0
+    assert len(footprint(bake(replace(nose, size=1.5))[0], 50)[0]) > len(y) * 1.8
+    tall, _ = footprint(bake(replace(nose, stretch=1.6))[0], 50)
+    assert np.ptp(tall) > np.ptp(y)
+    moved = bake(replace(nose, vertical=0.03, horizontal=0.03))[0]
+    my, mx = footprint(moved, 50)
+    assert np.allclose((my.mean() - y.mean(), x.mean() - mx.mean()), (15.36, 15.36), atol=1)
+    atlas = uv * [0.5, 1]
+    orig, _ = bake(off, chart=atlas)
+    shifted, stats = bake(nose, chart=atlas)
+    assert not stats['symmetric']
+    diff = shifted[:, :256] - orig[:, :256]
+    assert diff.min() < -0.2 and np.allclose(diff, -diff[:, ::-1], atol=1e-6)
+    # Depth test: the back of the head has no nose even at identical XY.
+    face = a.field.Face(100, 100, 0, 50, 35, True, gain=1.7, nose_depth=70)
+    index, values = a.field._nose_wing(face, np.array([47.6, 47.6]), np.array([34.2, 34.2]),
+                                       np.array([70., 0.]), nose)
+    assert list(index) == [0] and np.isclose(0.5 + values[0], nose.start / 180)
+    print('CHECK nose wedge, growth, offsets, triangle independence, backlight and atlas', counts)
+
+
 test_landmarks()
+test_nose_shadow()
 if '--installed' not in sys.argv:
     a.register()
 assert bpy.types.FSDF_PT_about.bl_parent_id == 'FSDF_PT_panel'

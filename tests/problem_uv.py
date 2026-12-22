@@ -111,8 +111,37 @@ def test_nose_shadow():
     print('CHECK nose wedge, growth, offsets, triangle independence, backlight and atlas', counts)
 
 
+def test_mixed_uv():
+    # A folded face plus a small, separately charted mouth. Each lip's
+    # reflected U address is empty, well beyond the ordinary padding radius.
+    def rect(x0, x1, y0, y1):
+        return np.array([[[x0, y0], [x1, y0], [x1, y1]],
+                         [[x0, y0], [x1, y1], [x0, y1]]], dtype=float)
+
+    half = rect(0, 1, -1, 1)
+    lip = rect(0.02, 0.2, -0.65, -0.53)
+    points = np.concatenate((half, half * [-1, 1], lip, lip * [-1, 1]))
+    xyz = np.dstack((points, np.zeros(points.shape[:2])))
+    skin = rect(0.01, 0.99, 0.24, 0.99)
+    uv = np.concatenate((skin, skin, rect(0.22, 0.36, 0.04, 0.16), rect(0.68, 0.82, 0.04, 0.16)))
+    center = a.field.half_center(xyz, uv)
+    assert center == 0
+    packed = a.field.pack_halves(xyz, uv, center)
+    for size in (512, 1024):
+        values, stats = a.field.bake(xyz, packed, size)
+        assert stats['symmetric'] and stats['conflict'] == 0
+        for index in (4, 6):
+            u, v = (packed[index].mean(axis=0) * size).astype(int)
+            direct, reverse = values[v, u], values[v, size - 1 - u]
+            assert min(direct, reverse) > 0.3 and np.isclose(direct + reverse, 1)
+            assert (direct > 0.5) == (index == 4)
+        assert values[0, 0] == 0  # untouched background
+    print('CHECK mixed mirror + unpaired lip charts: both light directions')
+
+
 test_landmarks()
 test_nose_shadow()
+test_mixed_uv()
 if '--installed' not in sys.argv:
     a.register()
 assert bpy.types.FSDF_PT_about.bl_parent_id == 'FSDF_PT_panel'

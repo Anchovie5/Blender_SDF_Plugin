@@ -13,8 +13,10 @@ sys.path.insert(0, str(ROOT))
 def import_fixture(filename='曳尔沐.pmx'):
     if not bpy.app.background or bpy.data.filepath:
         raise RuntimeError('Fixture import requires a new, unsaved background scene.')
-    pmx = next(ROOT.glob('*/' + filename), None)
-    if pmx is None:
+    pmx = Path(filename)
+    if not pmx.is_absolute():
+        pmx = next(ROOT.glob('*/' + filename), None)
+    if pmx is None or not pmx.is_file():
         raise FileNotFoundError(f'Optional model {filename} not found. See CONTRIBUTING.md or run tests/problem_uv.py.')
     addon = next((m for m in addon_utils.modules() if m.__name__.endswith('.mmd_tools')), None)
     if addon is None:

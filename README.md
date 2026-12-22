@@ -18,9 +18,11 @@ Face SDF 根据角色的脸型和 UV 生成一张灰度贴图，用一盏太阳�
 
 ### 安装
 
-1. 在仓库的 **[Releases](https://github.com/Anchovie5/Blender_SDF_Plugin/releases)** 页面下载插件附件 `face_sdf-1.4.0.zip`，保留 ZIP 格式。
+1. 在仓库的 **[Releases](https://github.com/Anchovie5/Blender_SDF_Plugin/releases)** 页面下载插件附件 `face_sdf-1.4.1.zip`，保留 ZIP 格式。
 2. 打开 Blender，进入 **编辑 → 偏好设置 → 插件 → 右上角菜单 → 从磁盘安装**，选择下载的 ZIP 并启用 Face SDF。
 3. 在 3D 视图中按 **N**，打开 **Face SDF** 面板。切换到**材质预览**或**渲染**模式查看效果。
+
+**从 1.4.0 升级**：需要修正嘴周暗块或侧面鼻影时，选中脸部，保留原 UV 和「自动识别」，点击 **生成并应用**。这两项修正写入新贴图。手绘修改过的旧图请先导出备份。
 
 ### 生成第一张贴图
 

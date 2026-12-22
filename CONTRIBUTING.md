@@ -19,7 +19,7 @@ blender -b --factory-startup --command extension validate ./face_sdf
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/problem_uv.py
 mkdir release
 blender -b --factory-startup --command extension build --source-dir ./face_sdf --output-dir ./release
-blender -b --factory-startup --command extension validate ./release/face_sdf-1.4.0.zip
+blender -b --factory-startup --command extension validate ./release/face_sdf-1.4.1.zip
 ~~~
 
 [合成网格回归](tests/problem_uv.py) 不依赖任何外部模型或 MMD Tools。它验证注册、缺失和折叠 UV、图集误判、共享数据、球面与三角光、重复应用及还原。
@@ -33,12 +33,14 @@ blender -b --factory-startup --command extension validate ./release/face_sdf-1.4
 | [blender_check.py](tests/blender_check.py) | 曳尔沐.pmx | 常规 UV、头骨与双引擎、旧图回退、保存重开 |
 | [half_uv.py](tests/half_uv.py) | racingmiku2021private1.2.pmx | 镜像 UV、左右换光、表情及原图重载 |
 | [nose_shadow.py](tests/nose_shadow.py) | 曳尔沐.pmx 或 racingmiku2021private1.2.pmx | 鼻影与伦勃朗光独立开关、左右方向、起影角度、PNG 回读 |
+| [mixed_face.py](tests/mixed_face.py) | 暁朱改変博麗霊夢 Ver2.0 普通版 | 通过 --pmx 传入本地 PMX 路径；检查独立唇部 UV、张嘴表情、双侧鼻影轮廓和 PNG 回读 |
 | [seam_check.py](tests/seam_check.py) | racingmiku2021private1.2.pmx | 斜视、透视、四档分辨率与半脸中缝 |
 
 ~~~sh
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/blender_check.py
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/half_uv.py
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/seam_check.py
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/mixed_face.py -- --pmx "/path/to/暁朱改変博麗霊夢.pmx"
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/nose_shadow.py
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/nose_shadow.py -- --miku
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/render_preview.py -- --nose-only

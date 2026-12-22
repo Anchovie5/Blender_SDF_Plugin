@@ -140,6 +140,8 @@ class Face:
     detected: bool
     gain: float
     nose_depth: float = 0.0
+    wing_depth: float | None = None
+    wing_slope: float = 0.0
 
 
 def _nose_tip(depth, valid, width, bottom, height):
@@ -182,7 +184,7 @@ def _nose_tip(depth, valid, width, bottom, height):
     return (mid if abs(x - mid) < width * 0.006 else float(x)), float(y), True
 
 
-def _fit_face(projected, n):
+def _fit_face(projected, n, nose_settings=None):
     """Recover landmarks and fit one smooth virtual ellipsoid for the face."""
     front = np.full(n * n, -np.inf)
     for idx, t, u, v in _pixels(projected[:, :, :2], n):
@@ -213,7 +215,24 @@ def _fit_face(projected, n):
         band = rows
     inset = front[band, c] - (front[band, c - d] + front[band, c + d]) / 2
     gain = 1.54 + 1.45 * float(np.clip(np.median(inset) / width, 0, 0.28))
-    return Face(width, height, bottom, cx, nose, detected, gain, float(front[int(nose), int(cx)]))
+    tip_depth = float(front[int(nose), int(cx)])
+    if nose_settings is None or not nose_settings.enabled or not detected:
+        return Face(width, height, bottom, cx, nose, detected, gain, tip_depth)
+
+    # Estimate the depth and outward slope at the actual wing anchor. Average
+    # the two flanks to keep swapped light directions consistent on both UVs.
+    row = np.clip(nose + height * nose_settings.vertical - 0.008 * width - 0.5, 0, n - 1)
+    i = int(row)
+    line = front[i] + (row - i) * (front[min(i + 1, n - 1)] - front[i])
+    reach = (0.024 + nose_settings.horizontal) * width
+    step = max(1.0, width * 0.008)
+
+    def profile(offset):
+        return np.mean(np.interp([cx - 0.5 - offset, cx - 0.5 + offset], x, line))
+
+    anchor = float(profile(reach))
+    slope = float(np.clip((profile(reach - step) - profile(reach + step)) / (2 * step), 0, 2))
+    return Face(width, height, bottom, cx, nose, detected, gain, tip_depth, anchor, slope)
 
 
 def _rounded_min(a, b, radius):
@@ -268,15 +287,22 @@ def _nose_wing(face, x, y, depth, nose):
     if not idx.size:
         return idx, dx[idx]
     u, v = u[idx], v[idx]
-    # Rounded intersection of three sloping edges. The point embraces the
-    # bridge and the wider base follows the underside of the nose.
+    # A front-only projection kinks at the point of the nose when viewed
+    # obliquely. Bound the inner edge in frontal space, but measure the outer
+    # edge along the receding flank. Normalize by slope to retain its width.
+    flank = u
+    if face.wing_depth is not None:
+        retreat = (face.wing_depth - depth[idx]) / (face.width * nose.size)
+        flank = (u + 1.15 * retreat) / (1 + 1.15 * face.wing_slope)
     inner = (-u - 0.12 * v) / 0.014
     lower = (-v - 0.18 * u) / 0.012
-    outer = (u + 0.72 * v) / 0.017
+    outer = (flank + 0.72 * v) / 0.017
     radius = 0.60
     d = -_rounded_min(_rounded_min(-inner, -lower, radius), -outer, radius)
     # Two polynomial joins at the common origin add 25/64 of the radius.
-    weight = np.clip((1 - d) / (1 - radius * 25 / 64), 0, 1)
+    d = (d - radius * 25 / 64) / (1 - radius * 25 / 64)
+    oval = np.hypot((u + 0.2 * v) / 0.018, (v - 0.15 * u) / 0.021)
+    weight = np.clip(1 - (0.70 * d + 0.30 * oval), 0, 1)
     edge = np.minimum(np.abs(dx[idx]) / 0.006, 1)
     peak = (90 - nose.start) / 180
     wing = peak * np.sqrt(weight) * edge * edge * (3 - 2 * edge)
@@ -338,7 +364,7 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
         raise ValueError('面部投影无宽度或高度。请检查正面轴向或应用物体旋转。')
     scale = n * 0.91 / extent[:2].max()
     projected = (xyz - center) * scale + n / 2
-    face = _fit_face(projected, n)
+    face = _fit_face(projected, n, nose)
     total = resolution * resolution
     lower = np.full(total, 2, np.float32)
     upper = np.full(total, -1, np.float32)
@@ -370,13 +396,25 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
     # case use the complementary angle at the same texel on the opposite side.
     symmetric = (paired.sum() > count * 0.90 and
                  np.mean(np.abs(result[paired] + flipped[paired] - 1)) < 0.125)
+    # Some mirrored heads have separately unwrapped lip islands. Flipping U
+    # then addresses empty atlas pixels. Populate only those missing samples
+    # from the opposite base threshold BEFORE nose shaping and UV padding.
+    missing = (result < 0) & (flipped >= 0) if symmetric else None
+    if symmetric and missing.any():
+        result[missing] = 1.0 - flipped[missing]
     # For right-hand light, only the left side enters shadow early. Flipping
     # U provides the other side. Writing a second, white lobe on a mirrored
     # chart would create a spurious isolated highlight in backlight.
     for pixels, delta in wing_samples:
         dark = delta < 0
         np.minimum.at(upper, pixels[dark], 0.5 + delta[dark])
-        if not symmetric:
+        if symmetric:
+            # A singly mapped right wing needs a dark threshold at the
+            # reflected address, never a bright island on its lit side.
+            opposite = pixels + resolution - 1 - 2 * (pixels % resolution)
+            absent = (delta > 0) & missing.ravel()[opposite]
+            np.minimum.at(upper, opposite[absent], 0.5 - delta[absent])
+        else:
             # The legacy complementary sampler reads 1-gray at the same UV.
             # Store its opposite-side threshold too on asymmetric charts.
             bright = delta > 0

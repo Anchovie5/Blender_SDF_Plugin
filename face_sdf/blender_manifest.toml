@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "face_sdf"
-version = "1.4.1"
+version = "1.4.2"
 name = "Face SDF | 一键面部光照"
 tagline = "Bake face SDF textures and control toon shadows with a Sun"
 maintainer = "Anchovies"

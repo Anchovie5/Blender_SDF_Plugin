@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from .field import NoseShadow, bake, half_center, pack_halves
+from .field import NoseShadow, bake, half_center
 
 
 FRONTS = {'-Y': (0, -1, 0), '+Y': (0, 1, 0), '+X': (1, 0, 0), '-X': (-1, 0, 0)}
@@ -134,9 +134,7 @@ def generate(obj, layer, front, size, style, *, triangle_size=1.0, nose_offset=0
              sphere_z=0.0, sphere_height=1.0, uv_layout='AUTO', nose=NoseShadow()):
     xyz, coords = extract(obj, layer, front)
     center = half_center(xyz, coords, uv_layout)
-    if center is not None:
-        coords = pack_halves(xyz, coords, center)
-    values, stats = bake(xyz, coords, size, style, triangle_size=triangle_size,
+    values, stats = bake(xyz, coords, size, style, half_plane=center, triangle_size=triangle_size,
                          nose_offset=nose_offset, spacing=spacing,
                          sphere_z=sphere_z, sphere_height=sphere_height, nose=nose)
     data = grayscale_png(values)
@@ -150,6 +148,7 @@ def generate(obj, layer, front, size, style, *, triangle_size=1.0, nose_offset=0
             raise ValueError('未能创建内嵌灰度图像。')
         image['face_sdf_uv'] = layer.name
         image['face_sdf_half'] = center is not None
+        image['face_sdf_crossings'] = stats['crossings']
         image['face_sdf_layout'] = uv_layout
         image['face_sdf_front'] = front
         image['face_sdf_side'] = 'MIRROR' if stats['symmetric'] else 'COMPLEMENT'

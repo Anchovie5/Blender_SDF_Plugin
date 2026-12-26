@@ -65,7 +65,7 @@ class FSDF_PG_settings(PropertyGroup):
     uv_layout: EnumProperty(name='UV 布局', default='AUTO', items=[
         ('AUTO', '自动识别', '检测左右脸是否共用同一块 UV；烘焙和应用自动匹配'),
         ('DIRECT', '原始 UV', '直接使用所选 UV，不做半脸分区。用于普通布局或其他约定的自带图'),
-        ('HALF', '半脸对开', '仅用于左右面片沿中线分开、共用 UV 的脸模及其对开贴图')])
+        ('HALF', '半脸对开', '用于左右脸共用 UV 的模型；烘焙时自动虚拟切分跨中线的三角面')])
     size: EnumProperty(name='分辨率', default='1024', items=[
         (s, s + ' px', s + ' × ' + s) for s in ('512', '1024', '2048', '4096')])
     style: FloatProperty(name='球面弧度', description='虚拟椭球的弯曲程度。越大越圆，不改动网格法线',
@@ -175,7 +175,9 @@ class FSDF_OT_bake(_MeshOperator, Operator):
                 context.window.cursor_set('DEFAULT')
         note = '已生成并应用' if self.apply_now else '已生成'
         if settings.image.get('face_sdf_half'):
-            note += '（半脸 UV 已对开，原 UV 不变）'
+            count = settings.image.get('face_sdf_crossings', 0)
+            cut = f'，虚拟切分 {count} 个跨线三角面' if count else ''
+            note += f'（半脸 UV 已对开{cut}，原 UV 不变）'
         if settings.side == 'COMPLEMENT':
             note += '（非对称 UV，反侧采用灰度互补）'
         if (settings.rembrandt or settings.wing) and not settings.image['face_sdf_detected']:
@@ -354,6 +356,9 @@ class FSDF_PT_panel(Panel):
             image = settings.image
             if image.get('face_sdf_half'):
                 box.label(text='半脸对开贴图 · 保留原 UV', icon='UV')
+                count = image.get('face_sdf_crossings', 0)
+                if count:
+                    box.label(text=f'已虚拟切分 {count} 个跨线三角面', icon='INFO')
             if 'face_sdf_coverage' in image:
                 box.label(text=f'{image.size[0]} px  ·  UV 覆盖 {image["face_sdf_coverage"]:.1%}  ·  内嵌', icon='IMAGE_DATA')
         else:

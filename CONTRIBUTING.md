@@ -19,10 +19,18 @@ blender -b --factory-startup --command extension validate ./face_sdf
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/problem_uv.py
 mkdir release
 blender -b --factory-startup --command extension build --source-dir ./face_sdf --output-dir ./release
-blender -b --factory-startup --command extension validate ./release/face_sdf-1.4.1.zip
+blender -b --factory-startup --command extension validate ./release/face_sdf-1.4.2.zip
 ~~~
 
 [合成网格回归](tests/problem_uv.py) 不依赖任何外部模型或 MMD Tools。它验证注册、缺失和折叠 UV、图集误判、共享数据、球面与三角光、重复应用及还原。
+
+## 可选：跨中线低模渲染回归
+
+[跨中线测试](tests/crossing_face.py) 会在空场景创建含 28 个跨线三角面的低模脸，不需要下载模型。使用支持 EEVEE 的环境运行，比较虚拟切分和独立正投影的双引擎遮罩，并检查原网格、UV、法线、形态键、PNG 重载和材质还原。
+
+~~~sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/crossing_face.py
+~~~
 
 ## 可选：真实 PMX 回归
 

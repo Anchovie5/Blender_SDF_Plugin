@@ -139,9 +139,65 @@ def test_mixed_uv():
     print('CHECK mixed mirror + unpaired lip charts: both light directions')
 
 
+def test_virtual_cut():
+    # One off-centre vertex on the plane vs. two true edge intersections,
+    # in both windings. Each independent UV chart has its own affine map.
+    field = a.field
+    plane = 3.0
+    for x in (3.0, 2.6, 3.4):
+        for reverse in (False, True):
+            p = np.array([[2., 0., .4], [4.5, .25, .2], [x, 1., -.6]])
+            if reverse:
+                p = p[::-1]
+            xyz = np.stack((p, p))
+            uv = xyz[:, :, :2] * [.1, .3]
+            uv[1] += [.43, .4]
+            xyz.flags.writeable = uv.flags.writeable = False
+            q, w, count = field.split_crossings(xyz, uv, plane)
+            n = 2 if x == plane else 3
+            assert count == 2 and len(q) == len(w) == 2 * n
+            left = q[:, :, 0].max(1) <= plane
+            right = q[:, :, 0].min(1) >= plane
+            assert np.all(left ^ right) and left.any() and right.any()
+            normal = np.cross(p[1] - p[0], p[2] - p[0])
+            areas = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+            assert (areas @ normal > 0).all()
+            assert np.allclose(areas[:n].sum(0), normal) and np.allclose(areas[n:].sum(0), normal)
+            assert np.allclose((q - p[0]) @ normal, 0)
+            assert np.allclose(w[:n], q[:n, :, :2] * [.1, .3])
+            assert np.allclose(w[n:], w[:n] + [.43, .4])
+            packed = field.pack_halves(q, w, plane)
+            assert packed[left, :, 0].max() < .5 < packed[right, :, 0].min()
+            # Already split: a second pass must be a no-op.
+            same, coords, count = field.split_crossings(q, w, plane)
+            assert same is q and coords is w and count == 0
+
+    # A shared, folded chart and a wide centre strip, beyond the old 90%
+    # pairing heuristic. Both signs of light must cover the complete strip.
+    tri = np.array([[[0., -1, 0], [1, -1, 0], [1, 1, 0]],
+                    [[0., -1, 0], [1, 1, 0], [0, 1, 0]]])
+    cheek = tri * [.9, 1, 1] + [.1, 0, 0]
+    strip = tri * [.2, 1, 1] - [.1, 0, 0]
+    xyz = np.concatenate((cheek, cheek * [-1, 1, 1], strip))
+    chart = tri[:, :, :2] * [.70, .45] + [.02, .5]
+    uv = np.concatenate((chart, chart, tri[:, :, :2] * [.21, .45] + [.76, .5]))
+    center = field.half_center(xyz, uv)
+    assert center == field.half_center(xyz, uv, 'HALF') == 0
+    assert field.half_center(xyz, uv, 'DIRECT') is None
+    baked, info = field.bake(xyz, uv, 512, half_plane=center, triangle_size=0)
+    assert info['crossings'] == 2 and info['symmetric'] and info['conflict'] == 0
+    for dx in (-.08, -.02, .02, .08):
+        u = field.HALF_OFFSET + field.HALF_WIDTH * (.865 + dx * 1.05)
+        i = int((u if dx > 0 else 1-u) * 512)
+        assert np.isclose(baked[256, i] + baked[256, 511-i], 1)
+        assert (baked[256, i] > .5) == (dx > 0)
+    print('CHECK virtual cut: both windings, exact centre, area, UV seams and reflected samples')
+
+
 test_landmarks()
 test_nose_shadow()
 test_mixed_uv()
+test_virtual_cut()
 if '--installed' not in sys.argv:
     a.register()
 assert bpy.types.FSDF_PT_about.bl_parent_id == 'FSDF_PT_panel'

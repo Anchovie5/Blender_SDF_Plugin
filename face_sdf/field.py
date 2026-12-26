@@ -98,14 +98,53 @@ def half_center(xyz, uv, mode='AUTO'):
             return None
         if abs(estimate - center) > span[0] * 1e-5:
             center = estimate
-    # A UV seam must really separate the two sides. Reassigning an uncut
-    # triangle to one half would otherwise corrupt its other half at render.
-    # A welded PMX seam can drift by a fraction of a percent (0.031% on
-    # the test head). Within this band both thresholds converge to 0.5.
-    eps = 0.001 * span[0]
-    if np.any((x.min(axis=1) < center - eps) & (x.max(axis=1) > center + eps)):
-        raise ValueError('半脸 UV 的面片跨越中线。请检查正面轴，或使用「新增独立正投影 UV」。')
     return float(center)
+
+
+def split_crossings(xyz, uv, center):
+    """Clip only the bake buffers, keeping the per-loop UV interpolation.
+
+    The material already chooses a chart per shading point using the rest
+    plane. A triangle spanning that plane needs samples in BOTH charts.
+    """
+    x = xyz[:, :, 0]
+    # Preserve the existing tolerance for welded seams (0.031% on the PMX
+    # fixture), so small numerical drift doesn't introduce new sliver charts.
+    eps = 0.001 * np.ptp(x)
+    crossed = (x.min(axis=1) < center - eps) & (x.max(axis=1) > center + eps)
+    count = int(crossed.sum())
+    if not count:
+        return xyz, uv, 0
+
+    # Clip in a single 5D buffer: XYZ and UV use the same edge parameter.
+    # Work per corner, not per vertex: adjacent UV islands can share a vertex.
+    triangles = np.concatenate((xyz[crossed], uv[crossed]), axis=2).astype(np.float64, copy=False)
+    pieces = []
+    for tri in triangles:
+        left, right = [], []
+        a = tri[-1]
+        for b in tri:
+            if a[0] < center < b[0] or b[0] < center < a[0]:
+                # Always interpolate from left to right to get the same hit
+                # on a shared edge even when its winding is reversed.
+                lo, hi = (a, b) if a[0] < b[0] else (b, a)
+                hit = lo + (hi - lo) * ((center - lo[0]) / (hi[0] - lo[0]))
+                hit[0] = center
+                left.append(hit)
+                right.append(hit)
+            if b[0] <= center:
+                left.append(b)
+            if b[0] >= center:
+                right.append(b)
+            a = b
+        # An on-plane corner belongs to both polygons, exactly once. Fan
+        # triangulation keeps the input winding for triangles and quads.
+        for polygon in (left, right):
+            for i in range(1, len(polygon) - 1):
+                pieces.append((polygon[0], polygon[i], polygon[i + 1]))
+    cut = np.asarray(pieces)
+    return (np.concatenate((xyz[~crossed], cut[:, :, :3])),
+            np.concatenate((uv[~crossed], cut[:, :, 3:])), count)
 
 
 def pack_halves(xyz, uv, center):
@@ -351,7 +390,7 @@ def _pad(values, pixels):
 
 
 def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0, spacing=0.0,
-         sphere_z=0.0, sphere_height=1.0, nose=NoseShadow()):
+         sphere_z=0.0, sphere_height=1.0, nose=NoseShadow(), half_plane=None):
     """Inputs: per-triangle rest positions (T,3,3), UVs (T,3,2)."""
     if not len(xyz) or not np.isfinite(xyz).all() or not np.isfinite(uv).all():
         raise ValueError('当前材质没有可烘焙的有效三角面。')
@@ -365,6 +404,14 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
     scale = n * 0.91 / extent[:2].max()
     projected = (xyz - center) * scale + n / 2
     face = _fit_face(projected, n, nose)
+    # Keep the original rest mesh for landmarks. Only the UV rasterizer sees
+    # virtual triangles; the shader evaluates the same plane per fragment.
+    crossings = 0
+    if half_plane is not None:
+        xyz, uv, crossings = split_crossings(xyz, uv, half_plane)
+        uv = pack_halves(xyz, uv, half_plane)
+        if crossings:
+            projected = (xyz - center) * scale + n / 2
     total = resolution * resolution
     lower = np.full(total, 2, np.float32)
     upper = np.full(total, -1, np.float32)
@@ -394,8 +441,12 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
     paired = (result >= 0) & (flipped >= 0)
     # Mirroring an arbitrary atlas would fetch unrelated islands. In that
     # case use the complementary angle at the same texel on the opposite side.
-    symmetric = (paired.sum() > count * 0.90 and
-                 np.mean(np.abs(result[paired] + flipped[paired] - 1)) < 0.125)
+    # A continuous UV island cut across the centre leaves two unpaired
+    # half-islands by design. Fill their reverse addresses below even if
+    # they exceed 10% of the map. Still check agreement wherever both exist.
+    paired_count = int(paired.sum())
+    symmetric = ((crossings > 0 or paired_count > count * 0.90) and
+                 (not paired_count or np.mean(np.abs(result[paired] + flipped[paired] - 1)) < 0.125))
     # Some mirrored heads have separately unwrapped lip islands. Flipping U
     # then addresses empty atlas pixels. Populate only those missing samples
     # from the opposite base threshold BEFORE nose shaping and UV padding.
@@ -419,6 +470,6 @@ def bake(xyz, uv, resolution, style=0.90, *, triangle_size=1.0, nose_offset=0.0,
             # Store its opposite-side threshold too on asymmetric charts.
             bright = delta > 0
             np.maximum.at(upper, pixels[bright], 0.5 + delta[bright])
-    stats = dict(coverage=count / total, conflict=conflict, symmetric=bool(symmetric),
+    stats = dict(coverage=count / total, conflict=conflict, symmetric=bool(symmetric), crossings=crossings,
                  detected=face.detected, nose_height=(face.nose_y - face.bottom) / face.height)
     return _pad(result, max(5, resolution // 96)), stats
